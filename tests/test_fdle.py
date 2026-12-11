@@ -498,3 +498,79 @@ def test_notebook_plots_return_figures_with_expected_data():
     finally:
         for fig in (history, cv, confusion):
             plt.close(fig)
+
+
+def test_load_holmes_round_trips_characters():
+    corpus, encode, decode, vocab_size = fdle.load_holmes()
+    assert len(corpus.encode("utf-8")) > 10_000
+    assert vocab_size == len(set(corpus)) == 65
+    assert decode(encode(corpus)) == corpus
+
+
+def test_encoder_block_keeps_shape_and_masks_padding():
+    block = fdle.EncoderBlock(16, 4, 32).eval()
+    x = torch.randn(2, 5, 16)
+    mask = torch.zeros(2, 5, dtype=torch.bool)
+    mask[:, -1] = True
+    perturbed = x.clone()
+    perturbed[:, -1] = -x[:, -1]
+    result = block(x, mask)
+    assert result.shape == x.shape
+    torch.testing.assert_close(result[:, :-1], block(perturbed, mask)[:, :-1])
+
+
+def test_tiny_gpt_shifted_loss_and_cache_equivalence():
+    model = fdle.TinyGPT(17, width=16, heads=4).eval()
+    prompt = torch.tensor([[2, 4, 3, 5], [5, 4, 3, 2]])
+    logits, loss = model(prompt)
+    assert logits.shape == (2, 3, 17)
+    torch.testing.assert_close(
+        loss, nn.functional.cross_entropy(logits.flatten(0, 1), prompt[:, 1:].reshape(-1))
+    )
+    plain_ids, plain_logits, _ = fdle.generate_greedy(model, prompt, 7, False, "cpu")
+    cache_ids, cache_logits, _ = fdle.generate_greedy(model, prompt, 7, True, "cpu")
+    assert torch.equal(plain_ids, cache_ids)
+    assert (plain_logits - cache_logits).abs().max() < 1e-3
+
+
+@pytest.mark.parametrize("patch, grid, length", [(7, 4, 17), (4, 7, 50)])
+def test_patch_embedding(patch, grid, length):
+    embedding = fdle.PatchEmbedding(patch, 64)
+    images = torch.randn(3, 1, 28, 28)
+    order = torch.arange(length - 2, -1, -1).expand(3, -1)
+    assert embedding.proj(images).shape == (3, 64, grid, grid)
+    original = embedding(images)
+    reordered = embedding(images, order)
+    assert original.shape == (3, length, 64)
+    torch.testing.assert_close(reordered[:, :1], original[:, :1])
+    pixels = original[:, 1:] - embedding.pos_embed[:, 1:]
+    torch.testing.assert_close(reordered[:, 1:], pixels.flip(1) + embedding.pos_embed[:, 1:])
+
+
+def test_load_vision_subset_uses_seeded_offline_fallback(monkeypatch, tmp_path):
+    import socket
+    import sys
+    from types import SimpleNamespace
+
+    calls = []
+
+    class OfflineDataset:
+        def __init__(self, path, *, train, download):
+            calls.append((path, train, download, socket.getdefaulttimeout()))
+            if not train:
+                raise RuntimeError("offline")
+
+    monkeypatch.setitem(sys.modules, "torchvision", SimpleNamespace(
+        datasets=SimpleNamespace(FashionMNIST=OfflineDataset),
+    ))
+    timeout = socket.getdefaulttimeout()
+    train, val, classes, name = fdle.load_vision_subset(fast=True, data_dir=tmp_path)
+    assert calls == [(tmp_path, True, True, 15), (tmp_path, False, True, 15)]
+    assert socket.getdefaulttimeout() == timeout
+    assert name == "synthetic geometric garments"
+    assert train[0].shape == (800, 1, 28, 28)
+    assert val[0].shape == (200, 1, 28, 28)
+    assert set(train[1].tolist()) == set(val[1].tolist()) == set(range(len(classes)))
+    again, _, _, _ = fdle.load_vision_subset(fast=True, data_dir=tmp_path)
+    assert torch.equal(train[0], again[0])
+    assert torch.equal(train[1], again[1])
