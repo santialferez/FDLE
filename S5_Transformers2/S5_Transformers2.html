@@ -1411,6 +1411,151 @@ What can S4’s encoder do, and which two things change today?</p>
 </div></div>
 <p><span class="src">Vaswani et al. (2017), Figures 1–2. Today we also reuse the encoder for images.</span></p>
 </section>
+<section id="how-scores.masked_fill-works-step-by-step" class="slide level2" data-crumb="RECAP · MASKING" style="font-size: 74%;">
+<h2>How scores.masked_fill Works · Step by Step</h2>
+<style>
+.reveal .slides .s5-mask-grid {
+display: grid;
+grid-template-columns: repeat(2, minmax(0, 1fr));
+gap: 12px 20px;
+}
+.reveal .slides .s5-mask-card {
+min-width: 0;
+padding: 10px 16px;
+background: #eef4fa;
+border: 1px solid #c9d8e6;
+border-radius: 12px;
+}
+.reveal .slides .s5-mask-card > p {
+margin: 0 0 6px;
+line-height: 1.22;
+}
+.reveal .slides .s5-mask-card strong > code {
+font-size: 0.76em;
+white-space: nowrap;
+}
+.reveal .slides .s5-mask-card .mask-detail {
+font-size: 0.75em;
+}
+.reveal .slides .s5-mask-card table {
+width: 100%;
+margin: 0;
+table-layout: fixed;
+font-size: 0.82em;
+font-variant-numeric: tabular-nums;
+}
+.reveal .slides .s5-mask-card :is(th, td) {
+padding: 4px 8px;
+text-align: center;
+}
+.reveal .slides .s5-mask-card th code { color: #ffe2af; }
+.reveal .slides .s5-mask-card td { background: white; }
+.reveal .slides .s5-mask-card tr > :last-child:is(td) {
+background: #fff0d6;
+color: #78350f;
+font-weight: 800;
+}
+.reveal .slides .s5-mask-takeaway {
+margin-top: 12px;
+font-size: 0.80em;
+}
+.reveal .slides .s5-mask-takeaway > p { margin: 0.25em 0; }
+</style>
+<p><strong>Query token: <code>cat</code>.</strong> One score per key, including padding.</p>
+<div class="s5-mask-grid">
+<div class="s5-mask-card">
+<p><strong>1 · Raw scaled scores</strong></p>
+<p><span class="mask-detail"><span class="math inline">S=(q\mathbin{@}k^\top)/\sqrt{d_k}</span></span></p>
+<table class="caption-top">
+<thead>
+<tr class="header">
+<th style="text-align: center;">The</th>
+<th style="text-align: center;">cat</th>
+<th style="text-align: center;">sat</th>
+<th style="text-align: center;"><code>&lt;PAD&gt;</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: center;">1.2</td>
+<td style="text-align: center;">2.0</td>
+<td style="text-align: center;">0.5</td>
+<td style="text-align: center;">1.8</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="s5-mask-card fragment" data-fragment-index="1">
+<p><strong>2 · Boolean <code>mask</code></strong></p>
+<p><span class="mask-detail"><code>True</code> marks a blocked key.</span></p>
+<table class="caption-top">
+<thead>
+<tr class="header">
+<th style="text-align: center;">The</th>
+<th style="text-align: center;">cat</th>
+<th style="text-align: center;">sat</th>
+<th style="text-align: center;"><code>&lt;PAD&gt;</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: center;">False</td>
+<td style="text-align: center;">False</td>
+<td style="text-align: center;">False</td>
+<td style="text-align: center;">True</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="s5-mask-card fragment" data-fragment-index="2">
+<p><strong>3 · <code>scores.masked_fill(mask, -torch.inf)</code></strong></p>
+<p><span class="mask-detail">Overwrite only the <code>True</code> cell.</span></p>
+<table class="caption-top">
+<thead>
+<tr class="header">
+<th style="text-align: center;">The</th>
+<th style="text-align: center;">cat</th>
+<th style="text-align: center;">sat</th>
+<th style="text-align: center;"><code>&lt;PAD&gt;</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: center;">1.2</td>
+<td style="text-align: center;">2.0</td>
+<td style="text-align: center;">0.5</td>
+<td style="text-align: center;">−∞</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="s5-mask-card fragment" data-fragment-index="3">
+<p><strong>4 · <code>scores.softmax(dim=-1)</code></strong></p>
+<p><span class="mask-detail">Divide exp scores (3.32, 7.39, 1.65, 0) by their sum, ≈ 12.36.</span></p>
+<table class="caption-top">
+<thead>
+<tr class="header">
+<th style="text-align: center;">The</th>
+<th style="text-align: center;">cat</th>
+<th style="text-align: center;">sat</th>
+<th style="text-align: center;"><code>&lt;PAD&gt;</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: center;">0.27</td>
+<td style="text-align: center;">0.60</td>
+<td style="text-align: center;">0.13</td>
+<td style="text-align: center;">0.00</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="box amber s5-mask-takeaway fragment" data-fragment-index="4">
+<p><strong>Why −∞ instead of 0.0?</strong> <span class="math inline">e^0 = 1</span> still gives a blocked key some probability. <span class="math inline">e^{-\infty} = 0</span>, so the allowed weights sum to 1.00. Today we reuse the same line with an upper-triangular causal mask.</p>
+</div>
+</section>
 <section id="block-1-the-transformer-decoder-autoregressive-generation" class="slide level2 sec-slide" data-crumb="BLOCK 1" style="font-size: 82%;">
 <h2>Block 1 · The Transformer Decoder &amp; Autoregressive Generation</h2>
 <div class="sec-bullets">
@@ -1841,7 +1986,7 @@ An RGB patch has <span class="math inline">16\times16\times3=768</span> numbers.
 <p><strong>Training</strong> · Compute <span class="math inline">R_t=\sum_{u=t}^{T}r_u</span> from logs. The original paper predicts actions from a sequence of <span class="math inline">(R_t,s_t,a_t)</span> triplets.</p>
 </div>
 <div class="box blue fragment" data-fragment-index="1">
-<p><strong>Inference</strong> · Set a target return, then subtract observed rewards as you act. As in Slide 21’s in-context learning, changing the input context steers a model with fixed weights.</p>
+<p><strong>Inference</strong> · Set a target return, then subtract observed rewards as you act. As in Slide 22’s in-context learning, changing the input context steers a model with fixed weights.</p>
 </div>
 </section>
 <section id="multimodal-unification-tokenize-anything" class="slide level2 s5-compact" data-crumb="BLOCK 2 · UNIFICATION" style="font-size: 77%;">

@@ -2605,7 +2605,7 @@ h1, h2, h3 { break-after: avoid; }
 </tr>
 </tbody>
 </table>
-<p><code>plot_vit_examples</code> shows a mistake and a correct prediction. For the correct example, it takes the last layer’s <code>(B, h, T, T)</code> weights, reads the class token’s row, removes the class-token column, averages across heads, and reshapes back to the patch grid. Read the map as attention weights for this example. Slide 23 connects the shift drop to patch boundaries and absolute positions. The baseline trains with centered garments. Random shifts change what the model gets to see during training.</p>
+<p><code>plot_vit_examples</code> shows a mistake and a correct prediction. For the correct example, it takes the last layer’s <code>(B, h, T, T)</code> weights, reads the class token’s row, removes the class-token column, averages across heads, and reshapes back to the patch grid. Read the map as attention weights for this example. Slide 24 connects the shift drop to patch boundaries and absolute positions. The baseline trains with centered garments. Random shifts change what the model gets to see during training.</p>
 </section>
 <section id="s5l24-compare-p7-and-p4" class="level3">
 <h3 class="anchored" data-anchor-id="s5l24-compare-p7-and-p4">S5·L2·4 · Compare P=7 and P=4</h3>
